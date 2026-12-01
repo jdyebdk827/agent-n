@@ -4,6 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh | bash
 #   curl -fsSL .../install.sh | bash -s -- --agents workbuddy,codex,claude
 #   curl -fsSL .../install.sh | bash -s -- --dir /custom/skills/root
+#   bash install.sh --local-src /path/to/agent-n-repo   # 离线/受限网络：用本地仓库安装
 #   curl -fsSL .../install.sh | bash -s -- --uninstall
 set -euo pipefail
 
@@ -15,6 +16,7 @@ SOURCE_DIR="${HOME}/.agent-n/skill"          # 统一源，所有 agent 软链�
 AGENTS="workbuddy,codex,claude,agy"           # 默认全部
 UNINSTALL=0
 CUSTOM_DIR=""
+LOCAL_SRC=""
 
 log() { printf '\033[0;36m[agent-n]\033[0m %s\n' "$*"; }
 warn() { printf '\033[0;33m[agent-n]\033[0m %s\n' "$*" >&2; }
@@ -25,6 +27,7 @@ while [ $# -gt 0 ]; do
     --agents) AGENTS="${2:-}"; shift 2 ;;
     --dir) CUSTOM_DIR="${2:-}"; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
+    --local-src) LOCAL_SRC="${2:-}"; shift 2 ;;
     --source-dir) SOURCE_DIR="${2:-}"; shift 2 ;;
     -h|--help)
       sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
@@ -65,8 +68,6 @@ do_uninstall() {
 }
 
 download_skill() {
-  log "下载脱敏版 skill 到 ${SOURCE_DIR} ..."
-  mkdir -p "$SOURCE_DIR/references" "$SOURCE_DIR/agents"
   local files=(
     "SKILL.md"
     "references/workbuddy.md"
@@ -75,11 +76,26 @@ download_skill() {
     "agents/openai.yaml"
     "_user_meta.json"
   )
+
+  # 离线/受限网络：从本地仓库的 agent-n/ 目录复制
+  if [ -n "$LOCAL_SRC" ]; then
+    local from="${LOCAL_SRC%/}/agent-n"
+    if [ ! -d "$from" ]; then from="$LOCAL_SRC"; fi
+    log "从本地源复制 skill：${from}"
+    [ -d "$from" ] || { err "本地源不存在：$from"; exit 1; }
+    mkdir -p "$SOURCE_DIR"
+    cp -R "$from/." "$SOURCE_DIR/"
+    log "复制完成"
+    return
+  fi
+
+  log "下载脱敏版 skill 到 ${SOURCE_DIR} ..."
+  mkdir -p "$SOURCE_DIR/references" "$SOURCE_DIR/agents"
   for f in "${files[@]}"; do
     local url="${RAW_BASE}/agent-n/${f}"
     local dest="${SOURCE_DIR}/${f}"
     if command -v curl >/dev/null 2>&1; then
-      curl -fsSL "$url" -o "$dest" || { err "下载失败：$url"; exit 1; }
+      curl -fsSL --retry 2 "$url" -o "$dest" || { err "下载失败：$url"; exit 1; }
     elif command -v wget >/dev/null 2>&1; then
       wget -q "$url" -O "$dest" || { err "下载失败：$url"; exit 1; }
     else
