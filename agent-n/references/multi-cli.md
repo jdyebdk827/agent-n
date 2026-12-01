@@ -40,7 +40,7 @@
 1. 解析项目绝对路径：绝对路径直接核对存在后使用；非绝对路径用 `ahub-cli project list --json` 按目录名唯一匹配，多匹配让用户选，不拿当前工作目录猜。
 2. 解析 agent：`@codex` / `@claude` / `@agy` 用 `ahub-cli agent list --json` 匹配 nickname 和 runtime name，唯一匹配才传 `--agent`，否则让用户选。
 3. **查项目空间（硬规则，先于建会话）**：用 `ahub-cli project list --json` 在目标 agent 侧查找与当前项目同路径/唯一同名的项目空间。有 → 在该空间内建或复用会话，不另起平行空间；没有 → 才新建指向同一项目目录的空间。绝不在不同 agent 里为同一项目散落多个空间。
-4. **有无绑定会话（硬规则）**：确定项目空间后，用 `ahub-cli session list --project /absolute/project --json` 查该空间下是否有可用会话。有已绑定/已知会话 → 走 resume；没有 → 不得擅自新建、也不得猜会话 ID，先问用户二选一：**自动创建新会话** 或 **提供会话 ID 绑定**。用户授权过“以后自动新建不用问”才可直接建。
+4. **有无绑定会话（硬规则）**：确定项目空间后，用 `ahub-cli session list --project /absolute/project --json` 查该空间下是否有可用会话。**关键区分**：只有“本次主控会话里已有明确 sessionId（上一轮留下或用户指定）”才算“已绑定”可 resume；主控方新开会话、手上没有任何 sessionId 时，即使 list 返回了最近的会话也**不算绑定**，必须问用户。没有已绑定会话 → 不得擅自新建、不得拿 list 里最近的会话自动绑定、更不得猜会话 ID，先问用户二选一：**自动创建新会话** 或 **提供会话 ID 绑定**。用户授权过“以后自动新建不用问”才可直接建。
    - **核对会话归属**：对用户给的会话 ID，用 `ahub-cli session inspect SESSION_ID --json` 读它的 `projectDirectory` / `workingDirectory`，确认与当前项目绝对路径一致才绑定；不一致就如实告知并请用户确认，不悄悄绑到别的空间。
 5. 建会话或恢复：
    ```bash
