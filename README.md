@@ -87,7 +87,7 @@ $agent-n @codex @claude 协作完成这个需求：A 块改前端、B 块改后�
 
 ### 前置条件（按需）
 
-- `@codex` / `@claude` / `@agy` 走 Agent Hub 时：需要安装 [someonegg/agent_hub](https://github.com/someonegg/agent_hub)（提供 `ahub-cli` 与 `agent-hub`）与 `tmux`，并先启动 Hub 服务（`agent-hub` 后台常驻，默认 `127.0.0.1:4173`）。否则会 `ECONNREFUSED`。
+- `@codex` / `@claude` / `@agy` 走 Agent Hub 时：需要安装 [someonegg/agent_hub](https://github.com/someonegg/agent_hub)（提供 `ahub-cli` 与 `agent-hub`）与 `tmux`，并先启动 Hub 服务（`agent-hub` 后台常驻，默认 `127.0.0.1:4173`）。否则会 `ECONNREFUSED`。`@codex` 除 Agent Hub 外，也支持可选的 Codex 桌面端 MCP 桥接（派到可见桌面窗口，需用户完成时通知主控验收），多通道按适配器优先级选用。
 - `@workbuddy` 走桌面 WorkBuddy 的 Agent Hub / workbuddy MCP。
 - 没装调度层时可直连 CLI（`codex exec` / `claude -p` 等），但没有会话管理，能力有限。
 - 无论哪条路，职责边界、项目空间规则、验收标准都不变。

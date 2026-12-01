@@ -12,6 +12,7 @@
 ## 用户偏好
 
 - 2026-12-02 **主控方新开会话派工时，必须先问用户如何绑定被控方会话**（自动新建 or 提供会话 ID），禁止默认捞“最近使用过的会话/任务”来自动绑定。来源：用户实测反馈——新会话指派时被控方默认复用了最近会话，不符合先询问的要求。只有用户明说“接上次的活”并确认具体会话才可直接 resume。
+- 2026-12-02 **多 Agent 协作统一走 `agent-n` 协议**：不再把所有派单固定绑定到单一执行端（Codex）或单一桌面 MCP 通道；具体执行端按 `@agent` 显式指定，同一任务的派工与返工沿用同一通道。来源：用户明确要求多 Agent 协作去冲突改造。
 
 （示例格式：`- 2026-12-01 用户倾向把代码类任务派给 @codex，文档类派给 @workbuddy，来源：本次任务。`）
 
@@ -24,3 +25,4 @@
 （示例格式：`- 2026-12-01 @codex 旧线程 model_provider=openai 会 401，需新开会话；来自实测。`）
 
 - 2026-12-01 Agent Hub 全链路实测（来源：`$agent-n @codex` 端到端验证）：`ahub-cli` 需本地 Hub 服务常驻在 `127.0.0.1:4173`，否则所有 list/session 命令报 `ECONNREFUSED`；用前先 `curl` 探活，没起就后台 `agent-hub`。`agent list` 返回已配置的 `codex` / `claude` 等，agy 需 `~/.gemini/antigravity-cli` 目录存在才注册。inspect 消息正文在 `items[].markdown`，读 `text`/`message` 会得到空值。受限沙箱下 `brew install tmux` 可能失败，手动解 bottle + 占位符替换 + ad-hoc codesign 可兜底，步骤见 multi-cli.md「陷阱」。派工单要求 5 项回报格式后，执行端首轮曾漏 payload，重申后完成——派工后要按回报契约逐项核对，不能只看 `sent`。
+- 2026-12-02 Codex 桌面端 MCP 桥接限制（来源：多通道规则收编）：`list_codex_threads` / `send_to_codex_thread` 只能单向派单到 Codex 桌面前台可见窗口，无法直接读取对方回复；派单时需用 `cwd` 过滤并锁定唯一 `threadId`，派后必须提醒用户在执行端完成后通知主控，由主控独立验收本地文件改动与测试结果。

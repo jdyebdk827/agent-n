@@ -19,6 +19,13 @@
 - 没起则后台启动 `agent-hub`（长期常驻，别用一次性命令跑）；启动后重新核对。
 - 地址优先级：`--url` → `AGENT_HUB_URL` → `http://127.0.0.1:4173`。HTTPS 私有 CA 先设 `NODE_EXTRA_CA_CERTS`。
 
+## 通道选择优先级（避免多通道冲突）
+
+- 默认优先 **路线 A（Agent Hub / `ahub-cli`）**：支持 `@codex` / `@claude` / `@agy` 统一会话管理、程序化观察与读取回报，最适合多 Agent 协作和自动闭环。
+- 按需选用 **路线 B（Codex 桌面端 MCP 桥接，仅 `@codex`）**：仅当用户明确要求在 Codex 桌面端前台可见窗口运行，或未启用 Agent Hub 但宿主已挂载 `codex-desktop` 类 MCP 工具（`list_codex_threads` / `send_to_codex_thread`）时使用。
+- 兜底选用 **路线 C（直连 CLI）**：既无 Agent Hub 也无桌面 MCP 时降级使用，并提前如实告知无会话追踪能力。
+- **硬约束**：同一任务的派工与返工只走同一条通道，不混用、不静默切换；用户明确指定某条通道时以用户为准。
+
 ## 路线 A：Agent Hub（推荐）
 
 上游开源项目：`https://github.com/someonegg/agent_hub`，自带 `ahub-ctrl` skill 供主控 agent 调用。
@@ -67,9 +74,28 @@
 - tmux 异常诊断用 `tmux -S SOCKET capture-pane -p -t =SESSION_NAME:`，不要绕过 CLI 直接往 pane 发任务。
 - **嵌套沙箱下 tmux 装不上时的手动装配（实测 2026-12-01）**：受限环境里 `brew install tmux` 可能因 brew 内部 `sandbox-exec` 被拒（`Operation not permitted`），`HOMEBREW_NO_SANDBOX` / `HOMEBREW_AVOID_NESTED_SANDBOXING` / 自定义 prefix 都可能无效（进程被 kill，exit 137）。可行的兜底：手动装配缓存里的 bottle——解压到 `<brew prefix>/Cellar/<name>/<ver>`，把二进制和文本里的 `@@HOMEBREW_PREFIX@@` 占位符替换为真实 prefix（Mach-O 里按 C 字符串等长替换、多余字节补 `\0`），建 `<brew prefix>/opt/<name>` 软链，再对所有改过的 dylib 和 tmux 执行 `codesign --force --sign -`（**不做这步会因签名失效被 dyld 以 SIGTERM/137 杀掉**）。依赖：libevent / ncurses / utf8proc / jemalloc。验证：`tmux -V` 有版本输出。若环境能正常 `brew install`，直接装即可，不必手动。
 
-## 路线 B：直连 CLI（无 Agent Hub 时）
+## 路线 B：Codex 桌面端 MCP 桥接（仅 `@codex`，可见窗口模式）
 
-无 `ahub-cli` 时可直接调用 CLI，但要如实说明局限：**没有跨会话的会话编号/恢复/并发管理，主控要自己保存会话 ID、自己判断何时结束**；验收规则不变。
+### 何时用
+
+- 用户希望任务在 Codex 桌面端前台窗口可见运行（不走后台黑盒 `codex exec`）。
+- 当前环境已挂载提供 `list_codex_threads` / `send_to_codex_thread` 的 MCP 服务，且未启用 Agent Hub 或用户明确指定走桌面可见窗口。
+
+### 派工流程
+
+1. **先查线程与项目空间**：调用 `list_codex_threads`（优先传 `cwd` 为当前项目绝对路径过滤，必要时配合 `query`），核对是否存在同一项目目录的可见线程。
+2. **严格锁定唯一 `threadId`**：遵循 `SKILL.md` 会话绑定硬规则——主控新开会话无已绑定 `threadId` 时，严禁默认沿用列表里最近的线程；若匹配不唯一或没有对应线程，先向用户确认（由用户指定唯一 `threadId`，或在 Codex 桌面端新建对话后再派单）。
+3. **精确派单到可见窗口**：调用 `send_to_codex_thread`，优先传精确 `threadId`（辅以 `cwd` 防歧义，避免仅靠易重名的 `threadTitle`），将五要素派工单与回报要求写入 `prompt`。
+4. **单向桥接的验收闭环（关键限制）**：该 MCP 桥接属于单向投递，**无法直接读取 Codex 桌面窗口的回复内容**。`send_to_codex_thread` 成功只代表已送达，绝不等于完成。主控派单后必须明确提醒用户：“任务已发送至 Codex 桌面线程 `<threadId>`，待其完成后请告知我”，待用户通知后再独立检查本地文件改动、`git diff`、测试结果或结合用户提供的 Codex 反馈完成验收；若不合格，继续沿用同一 `threadId` 返工。
+
+### 陷阱
+
+- 不传 `cwd` 过滤容易串到其他项目的线程；仅传 `threadTitle` 在重名时会失败或歧义。
+- 不可把该通道包装成“已程序化读取回复”；等待用户通知期间，主控不要自己下场改代码或重复派单。
+
+## 路线 C：直连 CLI（无 Agent Hub 与桌面 MCP 时）
+
+无 `ahub-cli` 且不使用桌面端 MCP 时才降级直接调用 CLI，并提前如实说明局限：**没有跨会话的会话编号/恢复/并发管理，主控要自己保存会话 ID、自己判断何时结束**；验收规则不变。
 
 - Codex：`codex exec "<任务>"` 或 `codex` 交互会话。若配置了 custom provider 代理，历史线程硬编码了失效的 `model_provider` 会因无凭证 401，需新开会话；这是已知限制，不是执行端失败的证据。
 - Claude Code：`claude -p "<任务>"` 非交互打印模式，或交互会话。
