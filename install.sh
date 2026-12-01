@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# agent-n 一键安装脚本
+# 用法：
+#   curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh | bash
+#   curl -fsSL .../install.sh | bash -s -- --agents workbuddy,codex,claude
+#   curl -fsSL .../install.sh | bash -s -- --dir /custom/skills/root
+#   curl -fsSL .../install.sh | bash -s -- --uninstall
+set -euo pipefail
+
+REPO_OWNER="${AGENT_N_REPO_OWNER:-jdyebdk827}"
+REPO_NAME="${AGENT_N_REPO_NAME:-agent-n}"
+BRANCH="${AGENT_N_BRANCH:-main}"
+RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${BRANCH}"
+SOURCE_DIR="${HOME}/.agent-n/skill"          # 统一源，所有 agent 软链到这里
+AGENTS="workbuddy,codex,claude,agy"           # 默认全部
+UNINSTALL=0
+CUSTOM_DIR=""
+
+log() { printf '\033[0;36m[agent-n]\033[0m %s\n' "$*"; }
+warn() { printf '\033[0;33m[agent-n]\033[0m %s\n' "$*" >&2; }
+err() { printf '\033[0;31m[agent-n]\033[0m %s\n' "$*" >&2; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --agents) AGENTS="${2:-}"; shift 2 ;;
+    --dir) CUSTOM_DIR="${2:-}"; shift 2 ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --source-dir) SOURCE_DIR="${2:-}"; shift 2 ;;
+    -h|--help)
+      sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0 ;;
+    *) warn "未知参数：$1"; shift ;;
+  esac
+done
+
+IFS=',' read -r -a AGENT_LIST <<< "$AGENTS"
+
+# 软链目标目录：仅安装用户点名且目录可用的 agent
+target_dirs() {
+  local agent="$1"
+  case "$agent" in
+    workbuddy) echo "${HOME}/.workbuddy/skills" ;;
+    codex)     echo "${HOME}/.codex/skills" ;;
+    claude)    echo "${HOME}/.claude/skills" ;;
+    agy)       echo "${HOME}/.gemini/antigravity-cli/skills" ;;
+    *)         echo "" ;;
+  esac
+}
+
+do_uninstall() {
+  log "卸载 agent-n ..."
+  for a in "${AGENT_LIST[@]}"; do
+    d="$(target_dirs "$a")"
+    [ -n "$d" ] || continue
+    if [ -L "$d/agent-n" ]; then
+      rm -f "$d/agent-n" && log "已移除软链：$d/agent-n"
+    elif [ -d "$d/agent-n" ]; then
+      warn "$d/agent-n 是实体目录（非本脚本软链），未删除，请手动处理"
+    fi
+  done
+  if [ -d "${HOME}/.agent-n" ]; then
+    rm -rf "${HOME}/.agent-n" && log "已删除统一源：${HOME}/.agent-n"
+  fi
+  log "卸载完成"
+}
+
+download_skill() {
+  log "下载脱敏版 skill 到 ${SOURCE_DIR} ..."
+  mkdir -p "$SOURCE_DIR/references" "$SOURCE_DIR/agents"
+  local files=(
+    "SKILL.md"
+    "references/workbuddy.md"
+    "references/multi-cli.md"
+    "references/learnings.md"
+    "agents/openai.yaml"
+    "_user_meta.json"
+  )
+  for f in "${files[@]}"; do
+    local url="${RAW_BASE}/agent-n/${f}"
+    local dest="${SOURCE_DIR}/${f}"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL "$url" -o "$dest" || { err "下载失败：$url"; exit 1; }
+    elif command -v wget >/dev/null 2>&1; then
+      wget -q "$url" -O "$dest" || { err "下载失败：$url"; exit 1; }
+    else
+      err "需要 curl 或 wget 之一"; exit 1
+    fi
+  done
+  log "下载完成（6 个文件）"
+}
+
+link_into() {
+  local d="$1"
+  if [ -n "$CUSTOM_DIR" ]; then d="$CUSTOM_DIR"; fi
+  mkdir -p "$d"
+  local link="$d/agent-n"
+  if [ -L "$link" ]; then
+    rm -f "$link"
+  elif [ -d "$link" ]; then
+    warn "$link 已存在实体目录，重命名为 ${link}.bak 后再软链"
+    mv "$link" "${link}.bak.$(date +%s)"
+  fi
+  ln -s "$SOURCE_DIR" "$link"
+  log "已软链：$link -> $SOURCE_DIR"
+}
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  do_uninstall
+  exit 0
+fi
+
+download_skill
+
+for a in "${AGENT_LIST[@]}"; do
+  d="$(target_dirs "$a")"
+  if [ -z "$d" ]; then
+    warn "未知 agent：$a，跳过"
+    continue
+  fi
+  if [ "$a" = "agy" ] && [ ! -d "${HOME}/.gemini/antigravity-cli" ]; then
+    warn "未检测到 agy 配置目录 ~/.gemini/antigravity-cli，仍会建 skills 目录，但 agy 可能不识别"
+  fi
+  link_into "$d"
+done
+
+echo
+log "安装完成。"
+log "唤起方式：在任意支持 Agent Skills 的 agent 里输入 \$agent-n @codex 你的任务"
+log "卸载：curl -fsSL ${RAW_BASE}/install.sh | bash -s -- --uninstall"
