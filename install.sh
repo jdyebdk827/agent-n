@@ -106,18 +106,24 @@ download_skill() {
 }
 
 link_into() {
-  local d="$1"
+  local d="$1" mode="${2:-link}"
   if [ -n "$CUSTOM_DIR" ]; then d="$CUSTOM_DIR"; fi
   mkdir -p "$d"
   local link="$d/agent-n"
   if [ -L "$link" ]; then
     rm -f "$link"
   elif [ -d "$link" ]; then
-    warn "$link 已存在实体目录，重命名为 ${link}.bak 后再软链"
     mv "$link" "${link}.bak.$(date +%s)"
+    log "已备份旧目录：${link}.bak.*"
   fi
-  ln -s "$SOURCE_DIR" "$link"
-  log "已软链：$link -> $SOURCE_DIR"
+  if [ "$mode" = "copy" ]; then
+    # WorkBuddy 的技能扫描不跟随软链，必须放实体目录（实测 2026-12-02）
+    cp -R "$SOURCE_DIR" "$link"
+    log "已复制实体目录：$link （WorkBuddy 不认软链）"
+  else
+    ln -s "$SOURCE_DIR" "$link"
+    log "已软链：$link -> $SOURCE_DIR"
+  fi
 }
 
 if [ "$UNINSTALL" -eq 1 ]; then
@@ -136,10 +142,15 @@ for a in "${AGENT_LIST[@]}"; do
   if [ "$a" = "agy" ] && [ ! -d "${HOME}/.gemini/antigravity-cli" ]; then
     warn "未检测到 agy 配置目录 ~/.gemini/antigravity-cli，仍会建 skills 目录，但 agy 可能不识别"
   fi
-  link_into "$d"
+  if [ "$a" = "workbuddy" ]; then
+    link_into "$d" copy
+  else
+    link_into "$d" link
+  fi
 done
 
 echo
 log "安装完成。"
-log "唤起方式：在任意支持 Agent Skills 的 agent 里输入 \$agent-n @codex 你的任务"
+log "唤起方式：WorkBuddy 输入 /agent-n @codex 你的任务；其他 agent 用 \$agent-n @codex 你的任务"
+log "装完请新开对话窗口（或重启 agent），否则当前会话扫不到新 skill"
 log "卸载：curl -fsSL ${RAW_BASE}/install.sh | bash -s -- --uninstall"
