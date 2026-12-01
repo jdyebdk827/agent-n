@@ -9,7 +9,7 @@
   - **核对会话归属**：对用户给的 sessionId，用 `workbuddy_ensure_workspace({workspace, sessionId})` 或 health/工作区列表读回该会话的真实工作目录，确认与当前项目绝对路径一致才绑定；不一致就如实告知并请用户确认，不悄悄绑到别的空间。
 - 不使用 Computer Use。先确定当前业务项目的绝对目录，调用 `workbuddy_ensure_workspace({workspace})` 原生创建或复用该目录的真实执行会话；也可直接在 `send_task` 传该目录触发准备。已有会话由用户明确指定时，使用 `ensure_workspace({workspace,sessionId})` 选择并核对。不要求用户先开聊天或粘贴安装指令。登录和原生权限按实际需要处理。
 - 各项目使用各自的目录和执行会话，不将桥接器源码目录或历史默认工作区当成业务目录。一个持久服务监督多个项目；切换选择只影响新任务，旧任务及返工继续使用原会话。多项目派工总是明确传 `workspace` 或 `sessionId`。
-- 先恢复已知 taskId；丢失编号才用 `workbuddy_list_tasks` 的小 limit。已有任务 `working` 时继续等待，不因当时没有等待中的监听器而重启或重发。
+- **仅当本次主控会话里已有明确的 taskId/sessionId（上一轮留下或用户指定）时**才恢复它。主控新开会话、手上没有任何绑定上下文时，**禁止**用 `workbuddy_list_tasks` 去捞“最近的任务”来自动绑定——必须先按 SKILL.md 规则 4/5 问用户。已有任务 `working` 时继续等待，不因当时没有等待中的监听器而重启或重发。
 - 无已知执行中任务的首次使用检查一次 `workbuddy_health`；需要选择项目时用 `workbuddy_list_workspaces`，不要随意取最新历史 ID。持久模式核对服务的 `workers` 及对应目录状态；`ready` / `online` 仍是 helper 等待语义，不能仅凭 false 判服务失效。记住 sessionId/workspace，之后不反复 health。断线不重派目标；创建结果不确定也不重复创建，核对已预留的真实会话 ID。
 - 旧对话尚未加载新增工具时，可用完整项目的 `scripts/workbuddy-call.mjs` 调用同名工具（JSON 或 @参数文件）；其启动器加载本机 .env 并复用同一任务库。不要因工具未刷新退回要求用户手动开会话。
 
@@ -17,7 +17,7 @@
 
 - 新任务：`agent_hub_submit` → 保存 `hub-…` 编号 → `agent_hub_wait` → 核对真实结果 → `agent_hub_accept`，不合格用 `agent_hub_rework`。首次连接、无工具或需要其他项目调用时读本页“Agent Hub 连接细节”。
 - 明确 `provider: workbuddy`；业务任务传真实项目的绝对目录 `workspace`，独立任务可省略，由平台自动分配目录。`provider` 不得静默改成别的值。
-- 同一项目并行时，为不同主控对话固定不同的真实 WorkBuddy `sessionId`，每次提交同时传对应 `workspace` 和 `sessionId`。省略 `sessionId` 会复用该项目当前选中的会话，即使平台并发上限是 16，多个主控对话仍可能排在同一原生会话后。同一目录共享文件，需避免任务修改重叠。
+- 同一项目并行时，为不同主控对话固定不同的真实 WorkBuddy `sessionId`，每次提交同时传对应 `workspace` 和 `sessionId`。**省略 `sessionId` 会复用该项目当前选中的会话——主控新会话时禁止省略**，必须先问用户再显式传入，否则会误绑到最近会话。即使平台并发上限是 16，多个主控对话仍可能排在同一原生会话后。同一目录共享文件，需避免任务修改重叠。
 - 已知 `hub-…` 编号始终用 Hub 恢复；已有 `workbuddy` taskId 按直连流程恢复。不把两套编号互换，也不因工具未加载或等待超时重复提交。新提交使用稳定的 `idempotencyKey`。
 - `submitted` 仅表示已派工，`running` 才表示原生领取；`completed` 表示本轮执行结束且结果格式通过，仍需按 SKILL.md 独立验收。`cancel_requested` 不证明已停止，`uncertain` 不自动重发。只有确认原轮次结束后才返工。
 - 保留平台编号及真实 `providerTaskId`、`attemptId`、`sessionId`、`runtimeSource`。Hub 验收通过 `agent_hub_accept` 保存具体 note/evidence；accept 只记录，不执行检查。
