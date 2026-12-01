@@ -47,6 +47,16 @@ curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh 
 curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh | bash -s -- --uninstall
 ```
 
+### 离线 / 受限网络安装（--local-src）
+
+如果所在环境无法访问 raw.githubusercontent.com，可先获取仓库，再用本地源安装：
+
+```bash
+git clone https://github.com/jdyebdk827/agent-n.git
+bash agent-n/install.sh --local-src agent-n
+# 或：bash /path/to/install.sh --local-src /path/to/agent-n-repo
+```
+
 ### 从源码手动安装
 
 ```bash
