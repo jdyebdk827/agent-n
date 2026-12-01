@@ -72,6 +72,7 @@ agent_created: true
 | --- | --- | --- |
 | `@workbuddy` | 桌面 WorkBuddy：Agent Hub 或 workbuddy MCP | 走现有完整 Gateway v0.7.0；详见 [WorkBuddy 桌面适配器](references/workbuddy.md) |
 | `@codex` / `@claude` / `@agy` | 优先 someonegg/agent_hub 的 `ahub-cli session`；`@codex` 另支持 Codex 桌面端 MCP 桥接；兜底直连 CLI | 优先走 Agent Hub（需安装 `ahub-cli` / `agent-hub` 与 `tmux` 并启动服务，默认 `127.0.0.1:4173`；agy 还需其配置目录）；`@codex` 也可按需走 Codex 桌面端 MCP（`list_codex_threads` / `send_to_codex_thread`，前台可见窗口运行，单向投递需用户完成时通知主控验收）；无上述条件时降级直连 CLI。详见 [多 CLI 适配器](references/multi-cli.md) |
+| 纯桌面窗口 / ACP 客户端（如 Cursor / Windsurf 等） | 优先 ACP 协议适配器；无协议时兜底 OS 无障碍控窗（如 `macos-harness`） | 支持 ACP 时走 JSON-RPC 2.0（`session/prompt` + `session/update`）；无 MCP/ACP 的纯桌面窗口才用无障碍控窗兜底（需辅助功能与录屏权限）。详见 [多 CLI 适配器](references/multi-cli.md) |
 | 其他 agent | 按六步接入：发现能力 → 建会话 → 派工 → 观察 → 验收 → 清理 | 先验证能派工能回报，再加入适配器表；不凭空声明支持 |
 
 选择适配器时：

@@ -21,9 +21,11 @@
 
 ## 通道选择优先级（避免多通道冲突）
 
-- 默认优先 **路线 A（Agent Hub / `ahub-cli`）**：支持 `@codex` / `@claude` / `@agy` 统一会话管理、程序化观察与读取回报，最适合多 Agent 协作和自动闭环。
-- 按需选用 **路线 B（Codex 桌面端 MCP 桥接，仅 `@codex`）**：仅当用户明确要求在 Codex 桌面端前台可见窗口运行，或未启用 Agent Hub 但宿主已挂载 `codex-desktop` 类 MCP 工具（`list_codex_threads` / `send_to_codex_thread`）时使用。
-- 兜底选用 **路线 C（直连 CLI）**：既无 Agent Hub 也无桌面 MCP 时降级使用，并提前如实告知无会话追踪能力。
+- **路线 A（首选）Agent Hub（`ahub-cli`）**：支持 `@codex` / `@claude` / `@agy` 统一会话管理、程序化观察与读取回报，最适合多 Agent 协作和自动闭环。
+- **路线 B（前台可见窗口）Codex 桌面端 MCP 桥接（仅 `@codex`）**：用户明确要求在 Codex 桌面端前台可见窗口运行，或未启用 Agent Hub 但宿主已挂载 `codex-desktop` 类 MCP 工具（`list_codex_threads` / `send_to_codex_thread`）时使用。
+- **路线 C（标准扩展）ACP 协议适配器**：目标 Agent 或客户端支持 Agent Client Protocol（JSON-RPC 2.0），且本机已安装可用的 ACP Client CLI 时使用。
+- **路线 D（纯桌面窗口兜底）OS 无障碍控窗（如 `macos-harness`）**：目标桌面应用（如 Cursor、Windsurf 等）既无 MCP Bridge 也无 ACP/Agent Hub，且用户明确要求走前台可见窗口时才启用。
+- **路线 E（CLI 兜底）直连 CLI**：无上述任何调度或窗口通道时降级使用，并提前如实告知无会话追踪能力。
 - **硬约束**：同一任务的派工与返工只走同一条通道，不混用、不静默切换；用户明确指定某条通道时以用户为准。
 
 ## 路线 A：Agent Hub（推荐）
@@ -93,7 +95,31 @@
 - 不传 `cwd` 过滤容易串到其他项目的线程；仅传 `threadTitle` 在重名时会失败或歧义。
 - 不可把该通道包装成“已程序化读取回复”；等待用户通知期间，主控不要自己下场改代码或重复派单。
 
-## 路线 C：直连 CLI（无 Agent Hub 与桌面 MCP 时）
+## 路线 C：ACP 标准协议适配器（跨客户端标准化）
+
+### 何时用
+
+- 目标 Agent 或编辑器支持 Agent Client Protocol（ACP），且本机已安装对应的 ACP Client CLI / 桥接器。
+
+### 接口与派工要点
+
+- **协议流**：走 JSON-RPC 2.0（默认子进程 `stdio`，也支持 HTTP/SSE 与 WebSocket），标准生命周期为 `initialize` → `session/new` → `session/prompt` → 通过 `session/update` 反向流式接收文本、工具调用和计划。
+- **派工与验收**：将五要素派工单通过 `session/prompt` 发送，持续读取 `session/update` 直到本轮结束；仍须按 `SKILL.md` 独立核对真实文件与测试结果，不把协议返回结束当成验收通过。
+
+## 路线 D：OS 无障碍控窗（纯桌面窗口兜底，如 `macos-harness`）
+
+### 何时用
+
+- 目标桌面端（如 Cursor、Windsurf 等）既没有 MCP Bridge 也没有 ACP / Agent Hub，且用户要求直接把任务指派到其可见桌面窗口中运行。
+- 仅在协议路线均不可用时作为兜底，不替代 Agent Hub 或 MCP Bridge。
+
+### 前置与派工要点
+
+- **前置检查**：确认本机已安装 `macos-harness` 等无障碍控窗 CLI，并已获得 macOS **辅助功能（Accessibility）** 与 **屏幕录制（Screen Recording）** 权限。
+- **静默控窗**：通过 `get_app_state` 读取目标窗口的带编号无障碍树（a11y tree），用 `click` / `paste` / `type_text` / `press_key` 将五要素派工单注入目标窗口输入框并发送（事件直接注入目标 App 进程，不抢鼠标和前台焦点）。
+- **陷阱**：Electron / WebView 套壳应用可能拿不到 URL 或部分内部元素；无法程序化保证读回完整结构化回复时，需结合窗口文本/截图及本地文件改动（`git diff`、测试）做独立验收；不可在用户未授权时强行切换或关闭其他运行中的窗口。
+
+## 路线 E：直连 CLI（无上述调度与窗口通道时）
 
 无 `ahub-cli` 且不使用桌面端 MCP 时才降级直接调用 CLI，并提前如实说明局限：**没有跨会话的会话编号/恢复/并发管理，主控要自己保存会话 ID、自己判断何时结束**；验收规则不变。
 
