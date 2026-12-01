@@ -26,7 +26,7 @@
 curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh | bash
 ```
 
-安装脚本先把文件放到统一源 `~/.agent-n/skill`，再安装到各 agent 的技能目录：Codex / Claude Code / agy 用软链指向统一源（**只维护一份**）；WorkBuddy 因其扫描器不跟随软链，改用实体目录复制（实测，见下方说明）。脚本是幂等的，重复运行安全。
+安装脚本先把文件放到统一源 `~/.agent-n/skill`，再安装到各 agent 的技能目录：Codex / Claude Code 用软链指向统一源（**只维护一份**）；**WorkBuddy 和 Antigravity(agy) 的扫描器不跟随软链，改用实体目录复制**（实测）。agy 会同时装到它认的两个官方目录：`~/.gemini/antigravity-cli/skills/`（CLI 用户技能）和 `~/.gemini/config/skills/`（跨界面全局）。脚本是幂等的，重复运行安全。
 
 > **注意**：WorkBuddy 当前运行的会话不会自动扫描到新装的 skill。装完后请**新开一个对话窗口**（或重启 WorkBuddy），再输入 `/agent-n`，否则会显示"无匹配结果"。
 
@@ -48,6 +48,8 @@ curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh | bash -s -- --uninstall
 ```
+
+> 卸载只会移除软链和统一源 `~/.agent-n`。WorkBuddy / agy 装的是实体目录，为避免误删你改过的内容，脚本不会自动删除——需要的话手动删这几个目录里的 `agent-n/`：`~/.workbuddy/skills/`、`~/.gemini/antigravity-cli/skills/`、`~/.gemini/config/skills/`。
 
 ### 离线 / 受限网络安装（--local-src）
 
