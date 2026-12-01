@@ -1,0 +1,97 @@
+# 多 CLI 适配器（@codex / @claude / @agy）
+
+本文件只讲“怎么把任务送到本机 CLI 执行端并把结果拿回来”。职责边界和验收规则以 SKILL.md 为准。
+
+## 前置检查（用前必做）
+
+各 agent 的安装路径和版本因机器而异，用前统一用 `command -v` 和 `--version` 核对，不假设已安装：
+
+- `codex` / `claude` / `agy`：分别核对 CLI 是否可用、版本几何。
+- `ahub-cli` / `agent-hub`（来自 someonegg/agent_hub）：`command -v ahub-cli` 和 `ahub-cli --version`。
+- `tmux`：Hub 创建/恢复会话依赖它，`tmux -V` 核对。
+- `agy` 只有在其配置目录 `~/.gemini/antigravity-cli` 存在时才会被 Hub 注册，否则 `@agy` 不可用。
+
+### 服务前提（硬前提，否则所有 CLI 调用失败）
+
+`ahub-cli` 的 `agent list` / `project list` / `session *` 全部通过 HTTP 连本地 Hub 服务（默认 `http://127.0.0.1:4173`）。**服务没起时全部返回 `ECONNREFUSED` 类的 `query_failed` 错误**，这不是 agent 失败。
+
+- 用前检查：`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4173/` 返回 200/302 即在跑（`/` 跳 UI，302 正常）。
+- 没起则后台启动 `agent-hub`（长期常驻，别用一次性命令跑）；启动后重新核对。
+- 地址优先级：`--url` → `AGENT_HUB_URL` → `http://127.0.0.1:4173`。HTTPS 私有 CA 先设 `NODE_EXTRA_CA_CERTS`。
+
+## 路线 A：Agent Hub（推荐）
+
+上游开源项目：`https://github.com/someonegg/agent_hub`，自带 `ahub-ctrl` skill 供主控 agent 调用。
+
+### 何时用
+
+- 用户指定的 agent 是 Codex、Claude Code 或 Antigravity CLI。
+- 需要会话持久化、恢复、并发管理、结构化 JSON 输出、tmux 终端观察时。
+- `ahub-cli` 已安装且 Hub 服务在跑（默认 `http://127.0.0.1:4173`）。
+
+### 环境检查
+
+- `command -v ahub-cli` 和 `ahub-cli session --help` 核对可用命令，报告缺失能力；安装/启动服务只在用户授权后做。
+- 地址优先级：`--url` → `AGENT_HUB_URL` → `http://127.0.0.1:4173`。HTTPS 私有 CA 时先设 `NODE_EXTRA_CA_CERTS`。
+- Hub 默认读 `~/.codex` 和 `~/.claude`，检测到 `~/.gemini/antigravity-cli` 时显示 agy 会话。
+
+### 派工流程
+
+1. 解析项目绝对路径：绝对路径直接核对存在后使用；非绝对路径用 `ahub-cli project list --json` 按目录名唯一匹配，多匹配让用户选，不拿当前工作目录猜。
+2. 解析 agent：`@codex` / `@claude` / `@agy` 用 `ahub-cli agent list --json` 匹配 nickname 和 runtime name，唯一匹配才传 `--agent`，否则让用户选。
+3. **查项目空间（硬规则，先于建会话）**：用 `ahub-cli project list --json` 在目标 agent 侧查找与当前项目同路径/唯一同名的项目空间。有 → 在该空间内建或复用会话，不另起平行空间；没有 → 才新建指向同一项目目录的空间。绝不在不同 agent 里为同一项目散落多个空间。
+4. **有无绑定会话（硬规则）**：确定项目空间后，用 `ahub-cli session list --project /absolute/project --json` 查该空间下是否有可用会话。有已绑定/已知会话 → 走 resume；没有 → 不得擅自新建、也不得猜会话 ID，先问用户二选一：**自动创建新会话** 或 **提供会话 ID 绑定**。用户授权过“以后自动新建不用问”才可直接建。
+   - **核对会话归属**：对用户给的会话 ID，用 `ahub-cli session inspect SESSION_ID --json` 读它的 `projectDirectory` / `workingDirectory`，确认与当前项目绝对路径一致才绑定；不一致就如实告知并请用户确认，不悄悄绑到别的空间。
+5. 建会话或恢复：
+   ```bash
+   ahub-cli session create --project /absolute/project --agent <nickname> --permission-mode auto --json
+   # 恢复已知会话（保留原 Agent 和目录）：
+   ahub-cli session resume SESSION_ID --permission-mode auto --json
+   ```
+   `--permission-mode`：`default` 保留原生配置，`auto` 原生自动批准（默认用这个），`yolo` 绕过审批。成功意味着会话 observed live / connected / idle。保存返回的 `sessionId` 与 tmux（`socketPath`、`sessionName`）。
+6. 设基线：`ahub-cli session inspect SESSION_ID --json`，若有 `hasMore` 继续 `--after` 翻完，保存最后的 `nextAfter` 作为基线。
+7. 派工：五块派工单写进文件，用 stdin 避免引号问题：
+   ```bash
+   ahub-cli session send SESSION_ID --stdin --json < /absolute/task.txt
+   ```
+   `sent` 只表示送达，不代表完成。
+8. 观察：`ahub-cli session inspect SESSION_ID --after BASELINE --follow --count 10 --json`，逐行解析 NDJSON；保留最新 `nextAfter`。**实测返回结构**：顶层有 `session` / `interaction` / `items` / `nextAfter` / `hasMore`；消息正文在 `items[]` 里，字段是 `kind`（message）、`role`（user/assistant）、`phase`（`update`=进度 / `response`=最终回复 / `null`=用户输入）、`markdown`（正文文本）。**正文要读 `markdown` 字段**，不是 `text`/`message`/`content`——读错字段会得到空文本。另可用 `--limit 300`（不加 follow）一次性读全量，更适合读取最终回复。idle 或 response 都不单独代表完成，继续按验收标准核对真实成果。执行工具支持后台时用持续 follow，否则有限轮次后从最后 `nextAfter` 继续。
+9. 交互式提问/Plan：确认 `connected` 且 `idle`，用 `terminal` 看当前提示，按菜单用 `keys`（如 `ahub-cli session keys SESSION_ID 1 --json`），需要确认时再单独发 Enter。也可中断后把答案组织好一次性 `send`。
+10. 中途调整：`connected and working` 时继续观察；要改方向用 `interrupt SESSION_ID`，等回到 connected/idle 再输入。断开或未知状态先诊断。`send` 首字符是 `/` 或 working 状态下强制输入要 `--force`。
+11. 收尾：验收通过后按用户要求才 `exit SESSION_ID`（结束会话）或 `delete`（永久删除历史），不自动做；uncertain 的 exit 先核实再宣称成功。
+
+### 陷阱
+
+- `--json` 优先；exit code 0 表示命令成功，不代表任务完成；1 确定失败；2 表示写入结果不确定，先查状态再重试，避免重复建会话/重复发送。
+- 超时：默认 create --worktree 120s，普通 create/resume 60s，exit/archive/delete 45s，其余 15s；`inspect --follow` 每次请求默认 30s 无总时限。
+- tmux 异常诊断用 `tmux -S SOCKET capture-pane -p -t =SESSION_NAME:`，不要绕过 CLI 直接往 pane 发任务。
+- **嵌套沙箱下 tmux 装不上时的手动装配（实测 2026-12-01）**：受限环境里 `brew install tmux` 可能因 brew 内部 `sandbox-exec` 被拒（`Operation not permitted`），`HOMEBREW_NO_SANDBOX` / `HOMEBREW_AVOID_NESTED_SANDBOXING` / 自定义 prefix 都可能无效（进程被 kill，exit 137）。可行的兜底：手动装配缓存里的 bottle——解压到 `<brew prefix>/Cellar/<name>/<ver>`，把二进制和文本里的 `@@HOMEBREW_PREFIX@@` 占位符替换为真实 prefix（Mach-O 里按 C 字符串等长替换、多余字节补 `\0`），建 `<brew prefix>/opt/<name>` 软链，再对所有改过的 dylib 和 tmux 执行 `codesign --force --sign -`（**不做这步会因签名失效被 dyld 以 SIGTERM/137 杀掉**）。依赖：libevent / ncurses / utf8proc / jemalloc。验证：`tmux -V` 有版本输出。若环境能正常 `brew install`，直接装即可，不必手动。
+
+## 路线 B：直连 CLI（无 Agent Hub 时）
+
+无 `ahub-cli` 时可直接调用 CLI，但要如实说明局限：**没有跨会话的会话编号/恢复/并发管理，主控要自己保存会话 ID、自己判断何时结束**；验收规则不变。
+
+- Codex：`codex exec "<任务>"` 或 `codex` 交互会话。若配置了 custom provider 代理，历史线程硬编码了失效的 `model_provider` 会因无凭证 401，需新开会话；这是已知限制，不是执行端失败的证据。
+- Claude Code：`claude -p "<任务>"` 非交互打印模式，或交互会话。
+- Antigravity：`agy` 按自身 CLI 参数执行；文件名必须是 `agy` 才被识别。
+- 直连时把五块派工单作为单个任务消息传入，要求执行端回报状态、成果路径和验证证据；主控自己读真实成果验收。
+- 直连 CLI 的结果完整性弱于 Agent Hub：没有统一的会话观察接口，不要声称“已用调度层验收”，只说实际做了什么检查。
+
+## 新执行端怎么接（六步通用流程）
+
+用户要求接入表外 agent 时，按此顺序验证，不凭空声明支持：
+
+1. **发现能力**：`command -v <agent>`、`--help`、`--version`，确认能否非交互接收任务、能否输出结构化结果。
+2. **建会话**：找到该 agent 的持久化/会话机制（如 CLI 的 thread/session），记录会话 ID 和真实工作目录。
+3. **派工**：把五块派工单送入，确认送达回执，不把送达当完成。
+4. **观察**：用该 agent 的输出/日志/状态接口做有界等待，记录轮次和来源。
+5. **验收**：回到 SKILL.md 的独立验收规则，读取真实成果；不合格沿用原会话返工。
+6. **清理**：按用户要求结束或保留会话，记录本适配器的命令和陷阱。
+
+六步都验证通过后，才在 SKILL.md 的适配器表里增加该 agent；验证失败时如实报告卡在哪一步。
+
+## 与其他适配器的共同边界
+
+- 用户指定 agent 缺配置时如实说明并请用户选择，不静默替换执行端。
+- 多个执行端对项目同一目录并行时，划分不重叠文件范围，避免互相覆盖。
+- 主控不代写执行端成果、不冒充其回报；执行端自述不代替验收。
