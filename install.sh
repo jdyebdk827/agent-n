@@ -119,7 +119,7 @@ link_into() {
   if [ "$mode" = "copy" ]; then
     # WorkBuddy 的技能扫描不跟随软链，必须放实体目录（实测 2026-12-02）
     cp -R "$SOURCE_DIR" "$link"
-    log "已复制实体目录：$link （WorkBuddy 不认软链）"
+    log "已复制实体目录：$link （该 agent 的技能扫描不跟随软链）"
   else
     ln -s "$SOURCE_DIR" "$link"
     log "已软链：$link -> $SOURCE_DIR"
@@ -134,13 +134,16 @@ fi
 download_skill
 
 for a in "${AGENT_LIST[@]}"; do
+  if [ "$a" = "agy" ]; then
+    # agy 认两个官方目录，且都不跟随软链：CLI 用户技能和跨界面全局
+    link_into "${HOME}/.gemini/antigravity-cli/skills" copy
+    link_into "${HOME}/.gemini/config/skills" copy
+    continue
+  fi
   d="$(target_dirs "$a")"
   if [ -z "$d" ]; then
     warn "未知 agent：$a，跳过"
     continue
-  fi
-  if [ "$a" = "agy" ] && [ ! -d "${HOME}/.gemini/antigravity-cli" ]; then
-    warn "未检测到 agy 配置目录 ~/.gemini/antigravity-cli，仍会建 skills 目录，但 agy 可能不识别"
   fi
   if [ "$a" = "workbuddy" ]; then
     link_into "$d" copy
