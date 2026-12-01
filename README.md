@@ -26,7 +26,9 @@
 curl -fsSL https://raw.githubusercontent.com/jdyebdk827/agent-n/main/install.sh | bash
 ```
 
-安装脚本把所有文件放到统一源 `~/.agent-n/skill`，再在各 agent 的技能目录建软链指向它——**只维护一份**，不会出现多份副本不一致。脚本是幂等的，重复运行安全。
+安装脚本先把文件放到统一源 `~/.agent-n/skill`，再安装到各 agent 的技能目录：Codex / Claude Code / agy 用软链指向统一源（**只维护一份**）；WorkBuddy 因其扫描器不跟随软链，改用实体目录复制（实测，见下方说明）。脚本是幂等的，重复运行安全。
+
+> **注意**：WorkBuddy 当前运行的会话不会自动扫描到新装的 skill。装完后请**新开一个对话窗口**（或重启 WorkBuddy），再输入 `/agent-n`，否则会显示"无匹配结果"。
 
 ### 只装到指定 agent
 
