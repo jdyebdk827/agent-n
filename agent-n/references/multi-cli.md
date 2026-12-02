@@ -19,13 +19,14 @@
 - 没起则后台启动 `agent-hub`（长期常驻，别用一次性命令跑）；启动后重新核对。
 - 地址优先级：`--url` → `AGENT_HUB_URL` → `http://127.0.0.1:4173`。HTTPS 私有 CA 先设 `NODE_EXTRA_CA_CERTS`。
 
-## 通道选择优先级（避免多通道冲突）
+## 通道选择优先级（前台可见窗口优先，避免黑盒）
 
-- **路线 A（首选）Agent Hub（`ahub-cli`）**：支持 `@codex` / `@claude` / `@agy` 统一会话管理、程序化观察与读取回报，最适合多 Agent 协作和自动闭环。
-- **路线 B（前台可见窗口）Codex 桌面端 MCP 桥接（仅 `@codex`）**：用户明确要求在 Codex 桌面端前台可见窗口运行，或未启用 Agent Hub 但宿主已挂载 `codex-desktop` 类 MCP 工具（`list_codex_threads` / `send_to_codex_thread`）时使用。
-- **路线 C（标准扩展）ACP 协议适配器**：目标 Agent 或客户端支持 Agent Client Protocol（JSON-RPC 2.0），且本机已安装可用的 ACP Client CLI 时使用。
-- **路线 D（纯桌面窗口兜底）OS 无障碍控窗（如 `macos-harness`）**：目标桌面应用（如 Cursor、Windsurf 等）既无 MCP Bridge 也无 ACP/Agent Hub，且用户明确要求走前台可见窗口时才启用。
-- **路线 E（CLI 兜底）直连 CLI**：无上述任何调度或窗口通道时降级使用，并提前如实告知无会话追踪能力。
+- **原则**：默认**优先走前台可见窗口**（让用户在桌面端/终端里能直接看到运行和对话过程），**不默认走后台黑盒**；只有当目标端没有前台窗口通道、或用户明确要求后台并发时，才降级到后台通道。
+- **路线 A（Codex 首选）Codex 桌面端 MCP 桥接（仅 `@codex`，前台可见窗口）**：通过 `list_codex_threads` / `send_to_codex_thread` 直接发到 Codex 桌面端前台窗口。
+- **路线 B（纯桌面窗口通用前台）OS 无障碍控窗（如 `macos-harness`）**：面向 Cursor、Windsurf、Claude 桌面端等没有专属 MCP 桥的桌面应用，直接往可见窗口输入框派单，不抢鼠标焦点。
+- **路线 C（可见终端/调度层）Agent Hub（`ahub-cli` + `tmux`）**：支持 `@codex` / `@claude` / `@agy` 统一会话管理；可通过 `tmux` 窗口观察过程，适合多端并发或需要程序化读回的场景。
+- **路线 D（标准扩展）ACP 协议适配器**：目标 Agent 或编辑器支持 Agent Client Protocol（JSON-RPC 2.0）时使用。
+- **路线 E（黑盒兜底）直连 CLI（`codex exec` / `claude -p`）**：无上述任何前台窗口或调度通道时才降级使用，且须提前告知用户这是后台黑盒模式。
 - **硬约束**：同一任务的派工与返工只走同一条通道，不混用、不静默切换；用户明确指定某条通道时以用户为准。
 
 ## 路线 A：Agent Hub（推荐）
@@ -150,10 +151,10 @@
 
 ## Antigravity 主控三端协同速查（@workbuddy / @codex / @claude）
 
-当 Antigravity（`agy`）作为主控同时指挥多端协作时，按以下固定路由配合：
+当 Antigravity（`agy`）作为主控同时指挥多端协作时，**默认优先走前台可见窗口**：
 
-| 执行端 | 首选通道 | 备选/可见窗口通道 | 关键防坑 |
+| 执行端 | 首选通道（前台可见） | 备选通道（无前台或需并发时） | 关键防坑 |
 | --- | --- | --- | --- |
-| `@workbuddy` | `agent-hub` / `workbuddy` MCP | — | 必须显式传 `workspace` 与 `sessionId`；新会话先建或问用户，禁捞最近会话 |
-| `@codex` | `ahub-cli`（Agent Hub + `tmux`） | `codex-desktop` MCP（前台可见窗口）或 `codex-mcp-server` | 走 `codex-desktop` 时为单向投递，需锁定 `threadId` 并在用户通知完成后独立验收 |
-| `@claude` | `ahub-cli`（Agent Hub + `tmux`） | `claude -p` 直连 CLI | 并行改同仓时配合 `git worktree` 或严格划分文件范围 |
+| `@workbuddy` | `agent-hub` / `workbuddy` MCP（桌面可见会话） | — | 必须显式传 `workspace` 与 `sessionId`；新会话先建或问用户，禁捞最近会话 |
+| `@codex` | `codex-desktop` MCP（前台可见窗口） | `ahub-cli`（Agent Hub + `tmux` 可见终端） | 走 `codex-desktop` 时为单向投递，需锁定 `threadId` 并在用户通知完成后独立验收 |
+| `@claude` | `ahub-cli`（`tmux` 可见终端）或桌面端无障碍控窗 | `claude -p` 直连 CLI（黑盒兜底） | 并行改同仓时配合 `git worktree` 或严格划分文件范围 |
