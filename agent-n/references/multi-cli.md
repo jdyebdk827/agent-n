@@ -145,5 +145,15 @@
 ## 与其他适配器的共同边界
 
 - 用户指定 agent 缺配置时如实说明并请用户选择，不静默替换执行端。
-- 多个执行端对项目同一目录并行时，划分不重叠文件范围，避免互相覆盖。
+- 多个执行端对项目同一目录并行时，划分不重叠文件范围（或使用独立 `git worktree` 隔离），避免互相覆盖。
 - 主控不代写执行端成果、不冒充其回报；执行端自述不代替验收。
+
+## Antigravity 主控三端协同速查（@workbuddy / @codex / @claude）
+
+当 Antigravity（`agy`）作为主控同时指挥多端协作时，按以下固定路由配合：
+
+| 执行端 | 首选通道 | 备选/可见窗口通道 | 关键防坑 |
+| --- | --- | --- | --- |
+| `@workbuddy` | `agent-hub` / `workbuddy` MCP | — | 必须显式传 `workspace` 与 `sessionId`；新会话先建或问用户，禁捞最近会话 |
+| `@codex` | `ahub-cli`（Agent Hub + `tmux`） | `codex-desktop` MCP（前台可见窗口）或 `codex-mcp-server` | 走 `codex-desktop` 时为单向投递，需锁定 `threadId` 并在用户通知完成后独立验收 |
+| `@claude` | `ahub-cli`（Agent Hub + `tmux`） | `claude -p` 直连 CLI | 并行改同仓时配合 `git worktree` 或严格划分文件范围 |
